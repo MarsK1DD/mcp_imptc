@@ -1,0 +1,20 @@
+{
+  "name": "imptc-forensics-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "IMPTC 本地只读取证 MCP 与配套 Skill",
+  "engines": { "node": ">=22.0.0" },
+  "scripts": {
+    "start": "node mcp-server/src/index.js",
+    "test": "node --test tests/*.test.mjs",
+    "check": "node --check mcp-server/src/index.js && node scripts/check-package.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.27.1",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.58.2"
+  }
+}
