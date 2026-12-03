@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { fileURLToPath } from 'node:url';
+import { readFile } from 'node:fs/promises';
 import { Forensics } from '../lib/forensics.js';
 import { AREAS, DATASETS } from '../lib/queries.js';
 
@@ -9,7 +10,8 @@ const service = new Forensics({
   endpoint: process.env.CDP_ENDPOINT || 'http://127.0.0.1:9222',
   evidenceDir: process.env.EVIDENCE_DIR || fileURLToPath(new URL('../../.private', import.meta.url)),
 });
-const server = new McpServer({ name: 'imptc-forensics', version: '0.1.0' });
+const { version } = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
+const server = new McpServer({ name: 'imptc-forensics', version });
 const page = { pageId: z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/).describe('list_pages 返回的 CDP target ID，不是 chrome-dev CLI 的数字序号') };
 const hook = {
   ...page,

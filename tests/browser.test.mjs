@@ -56,6 +56,8 @@ test('isolated Chrome + stdio MCP: hook, archive, export, cooldown, reload and c
     transport = new StdioClientTransport({ command: process.execPath, args: [path.join(root, 'mcp-server/src/index.js')], env: { ...process.env, CDP_ENDPOINT: endpoint, EVIDENCE_DIR: path.join(work, '.private') }, stderr: 'pipe' });
     client = new Client({ name: 'synthetic-test', version: '1.0.0' });
     await client.connect(transport);
+    const packageInfo = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+    assert.equal(client.getServerVersion().version, packageInfo.version);
     const tools = await client.listTools();
     assert.equal(tools.tools.length, 11);
     const call = async (name, args = {}) => {

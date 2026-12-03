@@ -1,8 +1,10 @@
 # IMPTC 只读取证 MCP + Skill
 
-供获授权的使用者连接自己已启动的专用可见 Chrome，记录 IMPTC 业务页请求、保全本机证据，并按逐页确认的范围导出白名单只读数据。分享仓库：<https://github.com/MarsK1DD/mcp_imptc>。
+MCP 与 Skill 统一版本：**0.1.0**。MCP 运行版本读取 `package.json`，Skill 在 `metadata.version` 声明配套版本，`npm run check` 校验一致性。
 
-这是本地 stdio MCP，不是登录机器人、全登录链抓包器、交易执行器或线上服务。它不启动/下载 Chrome 或 chrome-dev，不点击申报、撤销等交易写入按钮，不关闭浏览器、不修改用户浏览器配置。用户自行完成登录、验证码、扫码和人脸验证，禁止浏览器或 Agent 代解。
+供获授权的使用者连接专用可见 Chrome，记录 IMPTC 业务页请求、保全本机证据，并按逐页确认的范围导出白名单只读数据。分享仓库：<https://github.com/MarsK1DD/mcp_imptc>。
+
+这是本地 stdio MCP，不是登录机器人、全登录链抓包器、交易执行器或线上服务。MCP 本身不启动/下载 Chrome 或 chrome-dev；Skill 可先询问是否需要打开专用 Chrome，在用户同意后由 Agent 使用本机工具协助启动已安装的浏览器。不点击申报、撤销等交易写入按钮，不关闭浏览器、不修改用户浏览器配置。用户自行完成登录、验证码、扫码和人脸验证，禁止浏览器或 Agent 代解。
 
 ## 1. 安装与检查（用户手动执行）
 
@@ -18,11 +20,13 @@ npm run check
 
 `npm ci` 安装锁定依赖，不安装浏览器；`npm test` 是本包测试，`npm run check` 是语法/包检查。仅命令退出成功且确有测试执行才算通过；缺少测试或检查脚本不能视为验收通过。合成测试与真实 IMPTC 验收必须分开记录，测试成功不代表真实账号、接口或页面已验收。本说明不触发安装或执行上述命令。
 
-## 2. 用户启动外部专用可见 Chrome
+## 2. 经确认协助打开专用可见 Chrome
+
+Agent 先核对已有专用浏览器；尚未打开时，询问“是否需要我帮你打开专用 Chrome？登录和验证仍由你亲自完成。”同意后核实可执行文件、专用 profile 路径和端口占用，再通过本机工具启动；不默认要求用户手动启动。端口冲突时不得杀进程或接入未知浏览器，缺少 Chrome 时不得擅自下载。以下是 Agent 获授权后可参考的启动命令；启动同意不等于取证或历史导出授权。
 
 以下路径均为占位示例，先替换为本机实际绝对路径。使用**非默认、专用 profile**，不要连接日常个人浏览器。命令不含 `--headless`；不能把 CLI 的 headless 默认行为当成可见浏览器。仅监听 `127.0.0.1:9222`，不得绑定 `0.0.0.0`、暴露到公网、开放端口映射或远程转发。
 
-macOS（自行确认 Chrome 可执行文件位置；`nohup` 保持外部进程独立）：
+macOS（先核实 Chrome 可执行文件位置；`nohup` 保持外部进程独立）：
 
 ```sh
 mkdir -p "/path/to/dedicated-chrome-profile"
@@ -42,7 +46,7 @@ google-chrome --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 
   --user-data-dir="/path/to/dedicated-chrome-profile" about:blank
 ```
 
-Windows PowerShell（自行确认可执行文件路径，并人工为 profile 和证据目录设置受限 ACL）：
+Windows PowerShell（先核实可执行文件路径，并人工为 profile 和证据目录设置受限 ACL）：
 
 ```powershell
 Start-Process -FilePath 'C:\Program Files\Google\Chrome\Application\chrome.exe' -ArgumentList @(
@@ -57,7 +61,7 @@ Start-Process -FilePath 'C:\Program Files\Google\Chrome\Application\chrome.exe' 
 
 合成浏览器集成测试会启动独立的临时 headless Chrome，使用随机回环端口并拦截页面请求为本地样例，不连接当前登录的浏览器。需已安装 Chrome；可用 `CHROME_PATH` 指定可执行文件。找不到 Chrome 时该项会跳过，不能将跳过称为浏览器验收通过。
 
-可选的 **chrome-devtools CLI（`chrome-dev`）**只辅助观察、导航和截图，并非本 MCP 的依赖。使用前先执行已安装 CLI 的 `--help`，按帮助核对版本、子命令和连接参数；不要猜测某年的 CLI 参数，也不要未经确认让 CLI 启动另一个浏览器。本包没有固定其版本，因此不提供未经版本核验的 `start` 命令。MCP 的 `pageId` 是 CDP target ID，**不是** CLI 数字页码；两端必须按 URL 核对同一个标签。
+可选的 **chrome-devtools CLI（`chrome-dev`）**可在用户确认后辅助启动、观察、导航和截图，并非本 MCP 的依赖。使用前先执行已安装 CLI 的 `--help`，按帮助核对版本、子命令和连接参数；不要猜测某年的 CLI 参数，也不要未经确认让 CLI 启动另一个浏览器。本包没有固定其版本，因此不提供未经版本核验的 `start` 命令。MCP 的 `pageId` 是 CDP target ID，**不是** CLI 数字页码；两端必须按 URL 核对同一个标签。
 
 ## 3. MCP stdio 配置
 
