@@ -1,6 +1,6 @@
 {
   "name": "imptc-forensics-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "IMPTC 本地只读取证 MCP 与配套 Skill",

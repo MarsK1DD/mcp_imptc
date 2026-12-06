@@ -68,6 +68,7 @@ test('watch archives body completion even when sequence is unchanged', async () 
 test('watch stops visibly on recorder loss and does not clear buffers', async () => {
   await fixture(async service => {
     service.recorder = async () => { throw new Error('lost'); };
+    service.liveTargets = async () => [{ id: 'fixture', url: 'https://www.imptc.com/xh/stc/a/index' }];
     service.watches.set('fixture', { running: true, archives: 0, deadline: Date.now() + 60000 });
     await service.watchTick('fixture');
     assert.equal(service.watchStatus('fixture').running, false);
@@ -121,5 +122,58 @@ test('failed business query is archived then blocks subsequent proactive request
     await assert.rejects(service.dispatch('query_history', args), /暂停/);
     assert.equal(calls, 1);
     assert.equal((await readdir(service.store.root)).length, 1);
+  });
+});
+
+test('hooking a new tab releases a closed old tab without MCP restart', async () => {
+  await fixture(async service => {
+    service.hooks.set('old', { identifier: 'reg-old', options: {} });
+    service.watches.set('old', { running: true, archives: 0, deadline: Date.now() + 60000, timer: setInterval(() => {}, 1000) });
+    service.liveTargets = async () => [{ id: 'new', url: 'https://www.imptc.com/xh/stc/a/index' }];
+    service.cdp = async () => ({
+      evaluate: async expression => expression.includes('__TRADEX_REC__') ? false : { seq: 0, revision: 0, count: 0, pending: 0 },
+      send: async () => ({ identifier: 'reg-new' }),
+    });
+    const result = await service.dispatch('hook_page', { pageId: 'new' });
+    assert.equal(result.hooked, true);
+    assert.deepEqual(result.releasedClosedTabs, ['old']);
+    assert.equal(service.hooks.has('old'), false);
+    assert.equal(service.hooks.has('new'), true);
+    assert.equal(service.watches.get('old').running, false);
+    assert.equal(service.watches.get('old').stopReason, 'target_closed');
+  });
+});
+
+test('hook still refuses a second live tab', async () => {
+  await fixture(async service => {
+    service.hooks.set('old', { identifier: 'reg-old', options: {} });
+    service.liveTargets = async () => [{ id: 'old', url: 'https://www.imptc.com/xh/stc/a/index' }, { id: 'new', url: 'https://www.imptc.com/xh/stc/b/index' }];
+    await assert.rejects(service.dispatch('hook_page', { pageId: 'new' }), /单次会话只挂一个标签/);
+    assert.equal(service.hooks.has('old'), true);
+  });
+});
+
+test('watch_stop on a closed tab releases the session and keeps prior archives', async () => {
+  await fixture(async service => {
+    service.hooks.set('gone', { identifier: 'reg-gone', options: {} });
+    service.watches.set('gone', { running: true, archives: 1, deadline: Date.now() + 60000, timer: setInterval(() => {}, 1000) });
+    service.liveTargets = async () => [];
+    const result = await service.dispatch('watch_stop', { pageId: 'gone' });
+    assert.equal(result.final, null);
+    assert.match(result.note, /标签已关闭/);
+    assert.equal(service.hooks.has('gone'), false);
+    assert.equal(service.watches.get('gone').stopReason, 'target_closed');
+  });
+});
+
+test('watch tick distinguishes closed tab from capture failure', async () => {
+  await fixture(async service => {
+    service.recorder = async () => { throw new Error('gone'); };
+    service.liveTargets = async () => [];
+    const watch = { running: true, archives: 0, deadline: Date.now() + 60000 };
+    service.watches.set('fixture', watch);
+    await service.watchTick('fixture');
+    assert.equal(watch.running, false);
+    assert.equal(watch.stopReason, 'target_closed');
   });
 });

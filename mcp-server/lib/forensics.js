@@ -18,15 +18,36 @@ export class Forensics {
   }
 
   async pages() {
-    return (await listTargets(this.endpoint)).map(target => ({
+    return (await this.liveTargets()).map(target => ({
       pageId: target.id,
       url: new URL(target.url).origin + new URL(target.url).pathname,
     }));
   }
 
+  async liveTargets() {
+    return listTargets(this.endpoint);
+  }
+
+  async releaseClosedSessions(keepPageId) {
+    const hooked = [...this.hooks.keys()].filter(id => id !== keepPageId);
+    if (!hooked.length) return [];
+    const live = new Set((await this.liveTargets()).map(target => target.id));
+    const released = [];
+    for (const id of hooked) {
+      if (live.has(id)) continue;
+      const watch = this.watches.get(id);
+      if (watch) { clearInterval(watch.timer); watch.running = false; watch.stopReason = 'target_closed'; }
+      this.connections.get(id)?.close();
+      this.connections.delete(id);
+      this.hooks.delete(id);
+      released.push(id);
+    }
+    return released;
+  }
+
   async cdp(pageId) {
-    const target = (await listTargets(this.endpoint)).find(page => page.id === pageId);
-    if (!target || !isImptcUrl(target.url)) throw new Error('未找到指定 IMPTC 标签；重新 list_pages，勿猜 ID');
+    const target = (await this.liveTargets()).find(page => page.id === pageId);
+    if (!target || !isImptcUrl(target.url)) throw new Error('未找到指定 IMPTC 标签；重新 list_pages，勿猜 ID；若该标签已关闭，watch_stop 或 hook_page 新标签会自动释放旧会话');
     let connection = this.connections.get(pageId);
     if (!connection?.ready) {
       connection?.close();
@@ -58,7 +79,8 @@ export class Forensics {
 
   async hook(pageId, { captureHeaders = false, fullPaths = [], confirmSensitiveCapture = false }) {
     if (captureHeaders && !confirmSensitiveCapture) throw new Error('记录业务头原值需要用户明确知情授权');
-    if ([...this.hooks.keys()].some(id => id !== pageId)) throw new Error('单次会话只挂一个标签；新页请先结束旧会话并重启 MCP');
+    const releasedClosedTabs = await this.releaseClosedSessions(pageId);
+    if ([...this.hooks.keys()].some(id => id !== pageId)) throw new Error('单次会话只挂一个标签；旧标签仍存活时先归档、watch_stop 并重启 MCP，旧标签已关闭时会自动释放');
     const cdp = await this.cdp(pageId);
     if (await cdp.evaluate(`Boolean(window.__TRADEX_REC__)`)) throw new Error('页面已有其他取证记录器，不叠加；使用独立浏览器或先完成原取证');
     const options = { captureHeaders, maxRecords: 600, bodyLimit: 262144, fullPaths };
@@ -73,7 +95,7 @@ export class Forensics {
       const registration = await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: expression });
       this.hooks.set(pageId, { identifier: registration.identifier, options });
     }
-    return { hooked: true, stats, note: '已补挂当前页并注册后续 document-start；首屏已完成请求不会补录，新标签需单独确认' };
+    return { hooked: true, stats, releasedClosedTabs, note: '已补挂当前页并注册后续 document-start；首屏已完成请求不会补录，新标签需单独确认' };
   }
 
   async watchTick(pageId) {
@@ -105,7 +127,8 @@ export class Forensics {
     } catch {
       clearInterval(watch.timer);
       watch.running = false;
-      watch.stopReason = 'capture_failed_check_page_and_disk';
+      const stillLive = await this.liveTargets().then(targets => targets.some(target => target.id === pageId)).catch(() => true);
+      watch.stopReason = stillLive ? 'capture_failed_check_page_and_disk' : 'target_closed';
     } finally { watch.busy = false; }
   }
 
@@ -178,6 +201,11 @@ export class Forensics {
       case 'watch_stop': {
         const watch = this.watches.get(pageId);
         if (watch) { clearInterval(watch.timer); watch.running = false; watch.stopReason = 'user_stopped'; }
+        const live = (await this.liveTargets()).some(target => target.id === pageId);
+        if (!live) {
+          await this.releaseClosedSessions();
+          return { watch: this.watchStatus(pageId), final: null, note: '标签已关闭，缓冲不可达；旧会话已释放，此前归档保留，可直接 hook 新标签' };
+        }
         return { watch: this.watchStatus(pageId), final: await this.archive(pageId, 'watch-stop') };
       }
       case 'query_history': {

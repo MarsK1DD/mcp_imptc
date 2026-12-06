@@ -21,7 +21,7 @@
 
 允许页面限 HTTPS `www.imptc.com` / `imptc.com` 默认端口。被动钩子限同源 `/out/`，记录可观察的 fetch/XHR/WebSocket，不是全浏览器网络抓包；已发出的请求、iframe、其他标签、worker、浏览器隐式头或未覆盖传输不承诺完整。禁止针对登录/认证/密码/验证码路径取证；实现的过滤与脱敏也不是绝对敏感信息识别器。
 
-一个 MCP 会话只挂一个标签；新标签先停止旧 watch 并归档，重启 MCP 后重新确认、hook、watch。采集配置不能中途更改；需要更改时归档后重启 MCP 并用新标签。页面已有其他取证记录器时不要叠加，使用独立浏览器或由用户完成原取证。
+一个 MCP 会话只挂一个标签。**旧标签仍存活**时换标签：先停止旧 watch 并归档，重启 MCP 后重新确认、hook、watch。**旧标签已被用户关闭**时：`watch_stop` 返回 `final:null`＋释放说明，或直接 `hook_page` 新标签（自动释放已关闭旧标签，返回 `releasedClosedTabs`，watch `stopReason=target_closed`），无需重启 MCP；关闭标签的 sessionStorage 缓冲不可达，只保留此前归档，缺口须披露。采集配置不能中途更改；需要更改时归档后重启 MCP 并用新标签。页面已有其他取证记录器时不要叠加，使用独立浏览器或由用户完成原取证。
 
 ### 敏感请求头与正文限长
 
@@ -100,3 +100,12 @@ sessionStorage 只保存当前标签快照，受配额、标签关闭、崩溃�
 新能源对照使用 `name=0/1/2` 对应全网合计/风/光；`name` 与 `area` 是不同维度，类型 0 只支持全网。已有实测映射线索：`area` 为空时核验 `SCVALUE`；地区口径核验 `YCVALUEPLUS2` 为实时出清、`YCVALUEPLUS3` 为实际计量。复核时必须记录对应页面、请求、原始字段路径与已加载 JS 证据，不写真实地区、数值或账号样本到公共文档。**字段名不能推断“3天”**，不得把 `PLUS3` 或字段后缀直接当成天数；日期、披露、快照与发布时间另行核验。
 
 按模板交付必要摘要与私密文件索引，核验原始件字节的 SHA-256。被动快照已经过滤/脱敏/限长，不是完整原始网络流；SHA 证明落盘文件一致性，不证明业务真伪、源服务器签名或无漏数。合成测试与真实验收分别列证据和未验项；不回显大段 body，不把真实业务材料加入公共包。
+
+## 6. 故障排查速查（2026-12-06 首次真实使用沉淀）
+
+- **页面空白/很慢 ≠ 浏览器坏**：先 `curl -s -o /dev/null -w '%{time_total}' https://www.imptc.com/` 看网络基线，再 `node scripts/cdp-load-timing.mjs <port>` 测文档层 load 事件。文档层快而内容空白＝SPA 业务 bootstrap 层（会话/bootstrap 请求）问题或平台临时拥堵；让用户重触发只读查询并看记录器 pending/失败请求定位，不要搬 profile、换浏览器或改走服务端托管凭据直调接口。
+- **playwright `connectOverCDP` 报 `Browser context management is not supported`**：某些 Chrome 实例拒绝 `Browser.setDownloadBehavior`；计时/观察改原生 CDP（上述脚本），不要纠缠 playwright。
+- **同 profile 对照实例起不来**：同一 `--user-data-dir` 单实例，新进程委托既有实例后退出、新调试端口不监听；扩展对照需复制 profile 或换 profile，不是端口故障。
+- **iCloud/同步竞争假设先证伪**：检查 ~/Desktop 是否真实目录、profile 内有无 `.icloud` 占位文件，再下结论。
+- **调用端看不到 MCP**：配置来源与加载时机因调用端而异。Qoder 实测：项目 local 来源（`.qoder/settings.local.json`）界面不展示、会话不加载；根 `.mcp.json` 需会话刷新；**用户级连接器注册可热加载**。会话 MCP 目录多在启动时固定，新增后先核对工具列表再取证，必要时刷新或新会话；不要反复改写配置文件试探。
+- **挂钩前首屏不补录**：已打开页面挂钩后须用户再触发一次只读查询（刷新/切日期/重选单元），否则记录器为空不代表接口无数据。

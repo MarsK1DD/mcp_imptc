@@ -1,6 +1,6 @@
 # IMPTC 只读取证 MCP + Skill
 
-MCP 与 Skill 统一版本：**0.1.0**。MCP 运行版本读取 `package.json`，Skill 在 `metadata.version` 声明配套版本，`npm run check` 校验一致性。
+MCP 与 Skill 统一版本：**0.2.0**。MCP 运行版本读取 `package.json`，Skill 在 `metadata.version` 声明配套版本，`npm run check` 校验一致性。
 
 供获授权的使用者连接专用可见 Chrome，记录 IMPTC 业务页请求、保全本机证据，并按逐页确认的范围导出白名单只读数据。分享仓库：<https://github.com/MarsK1DD/mcp_imptc>。
 
@@ -86,6 +86,12 @@ Windows 同样填写绝对路径，JSON 中反斜杠须转义，例如 `C:\\path
 
 POSIX 目录须为 `0700`，证据文件以 `0600` 创建；已有目录权限过宽会被拒绝，不会自动修改它。可由用户预建专用目录并设置权限。Windows 的 mode 参数不构成 ACL 隔离保证，必须人工配置并核验 ACL。本版自动化验证在 macOS 执行；Windows/Linux 安装与权限行为尚未实机验收。证据目录还必须被 Git 忽略，且不进入云同步、公开日志或发布包。
 
+### 3.1 调用端接入注意（2026-12-06 Qoder 实测）
+
+- 会话的 MCP 工具目录多在**会话启动时固定**：新增配置后当前会话可能仍查不到工具；先核对工具列表，必要时用调用端支持的刷新/重连或新会话，不要反复改写配置文件试探。
+- 配置来源的可见性因调用端而异：Qoder 实测项目 local 来源（`.qoder/settings.local.json`）界面不展示且会话不加载；根 `.mcp.json` 需刷新；**用户级连接器注册可热加载**并在设置页可见。其他调用端按其文档选择来源。
+- 接入成功的判据是调用端握手返回 `serverInfo.version` 且工具列表齐全（11 个），不是配置文件写成功。
+
 ## 4. 手动安装 Skill
 
 将本包 [`skill/imptc-forensics/`](skill/imptc-forensics/SKILL.md) **整个目录**复制到调用者支持的 skills 目录：
@@ -103,17 +109,17 @@ POSIX 目录须为 `0700`，证据文件以 `0600` 创建；已有目录权限�
 | --- | --- |
 | `connect` | `confirmSessionRecovered=false`；检查证据目录、连接现有浏览器并列页。仅用户恢复会话后传 `true` 解除查询暂停。 |
 | `list_pages` | 无参数；只列 HTTPS IMPTC 页面，返回 target ID 和去查询参数的 URL，不返回标题。 |
-| `hook_page` | `pageId`，`captureHeaders=false`、`confirmSensitiveCapture=false`、`fullPaths=[]`；补挂 fetch/XHR/WebSocket，注册当前标签后续 document-start，不刷新。 |
+| `hook_page` | `pageId`，`captureHeaders=false`、`confirmSensitiveCapture=false`、`fullPaths=[]`；补挂 fetch/XHR/WebSocket，注册当前标签后续 document-start，不刷新；自动释放已关闭的旧标签会话（`releasedClosedTabs`）。 |
 | `reload_with_hook` | 同 hook 参数，加必填 `confirmReload`；用户允许后先归档再重载，仅接受实现限制的业务页且不得有在途请求，禁止登录/扫码/人脸验证中使用。 |
 | `stats` | `pageId`；返回记录器、watch 和 `queryBlocked` 状态。 |
 | `dump` | `pageId`；当前缓冲 JSON 与 SHA-256 清单落盘，不清桶，不回显正文。 |
 | `archive` | `pageId`，`label="capture"`（1–40 位字母/数字/下划线/连字符）；归档并生成清单，不清桶。 |
 | `clear` | `pageId`、必填 `confirmClear`；用户确认后备份，只有无在途请求且 revision 未变才清桶，不清登录态。 |
 | `watch_start` | `pageId`，`durationSeconds=1800`（整数 10–3600）；先 hook，每 5 秒检查缓冲变化后落盘，无主动业务查询。 |
-| `watch_stop` | `pageId`；停止 watch 并保存最终缓冲，不关闭浏览器、不清桶。 |
+| `watch_stop` | `pageId`；停止 watch 并保存最终缓冲，不关闭浏览器、不清桶；标签已关闭时返回 `final:null` 并释放会话，此前归档保留。 |
 | `query_history` | `pageId`、必填 `confirmReadOnlyExport`、`dataset`、`date`；可选 `energyType="1"`、`area="全网"`、`unitId`、`format="json"`；仅已观察接口、单次单日只读查询。 |
 
-`fullPaths` 最多 20 个精确 `/out/…` 路径，每项最多 300 字符，匹配时正文上限由 256 Ki 字符提高至 1 Mi 字符，**不是**关闭截断或放开主动查询白名单。缓冲最多 600 条，必须检查掉数。被动文本先完整读取再脱敏、截断，字符限制是落盘正文上限，不是读取过程的内存上限；二进制与无法安全观察的自定义输入可能跳过，不能据此承诺全量捕获。一个 MCP 会话只挂一个标签，配置不能中途变更；换页签或采集配置须先归档、停止 watch、重启 MCP，并重新确认目标。
+`fullPaths` 最多 20 个精确 `/out/…` 路径，每项最多 300 字符，匹配时正文上限由 256 Ki 字符提高至 1 Mi 字符，**不是**关闭截断或放开主动查询白名单。缓冲最多 600 条，必须检查掉数。被动文本先完整读取再脱敏、截断，字符限制是落盘正文上限，不是读取过程的内存上限；二进制与无法安全观察的自定义输入可能跳过，不能据此承诺全量捕获。一个 MCP 会话只挂一个标签，配置不能中途变更；**旧标签仍存活**时换页签须先归档、停止 watch、重启 MCP 并重新确认目标；**旧标签已关闭**时 `watch_stop` 返回 `final:null` 并释放会话、`hook_page` 新标签自动释放已关闭旧标签（`releasedClosedTabs`、`stopReason=target_closed`），无需重启 MCP；采集配置变更仍须重启。
 
 `query_history.dataset` 支持 `load`、`east_export`、`non_market`、`hydro`、`reserve`、`storage`、`renewable`、`clearing_price`、`daily_settlement`。日期为真实 `YYYY-MM-DD`。新能源 `energyType` 为字符串 `0/1/2`，`area` 仅接受实现的固定枚举；类型 `0` 仅全网。日清算必须提供已授权 `unitId`（1–100 位字母/数字/下划线/连字符）。格式只支持 `json` 或 `json_csv`，无任意 URL、任意请求体或批量日期参数。
 
@@ -128,7 +134,7 @@ POSIX 目录须为 `0700`，证据文件以 `0600` 创建；已有目录权限�
 5. 单次单日、串行，同接口至少间隔 31 秒（包括刚观察到的请求）；返回 `cooldown` 时等待 `retryAfterMs` 后再调用，不忙轮询、不并发规避。认证/业务失败、超时、结构变化即停止，不自动重试。用户亲自恢复会话后才 `connect({"confirmSessionRecovered":true})`。
 6. 结束时 `watch_stop` 并核对最终证据；不默认 `clear`、reload 或关闭浏览器。
 
-hook 前已经完成的请求不会补录；document-start 只覆盖当前标签主框架后续文档，不覆盖 iframe、新标签、所有浏览器请求或后台 worker。MCP 掉线/重启后重新确认 target、hook 和 watch。sessionStorage 只存当前标签快照，受容量、关闭标签、崩溃和恢复条件影响，**不保证崩溃无损**。watch 需 MCP 持续运行，异常会停止；通过 `stats.watch` 检查 `running`、`stopReason` 和最近归档，不能把“曾启动”当作持续保全。
+hook 前已经完成的请求不会补录；已打开页面挂钩后须用户再触发一次只读查询（刷新/切日期/重选单元），记录器为空不代表接口无数据。document-start 只覆盖当前标签主框架后续文档，不覆盖 iframe、新标签、所有浏览器请求或后台 worker。MCP 掉线/重启后重新确认 target、hook 和 watch。sessionStorage 只存当前标签快照，受容量、关闭标签、崩溃和恢复条件影响，**不保证崩溃无损**。watch 需 MCP 持续运行，异常会停止；通过 `stats.watch` 检查 `running`、`stopReason`（含 `target_closed`）和最近归档，不能把“曾启动”当作持续保全。
 
 ## 7. 证据与隐私
 
@@ -139,5 +145,13 @@ hook 前已经完成的请求不会补录；document-start 只覆盖当前标签
 - 成功导出生成 JSON、可选 CSV 和包含文件 SHA-256 的 manifest；校验失败时可能只保留原始 JSON，不承诺 CSV 或成功清单。SHA-256 针对落盘文件字节，不是源服务器签名，也不证明未漏请求。
 - 凭据只能存放上述受限私密目录。**任何原始证据、派生业务 CSV、会话、浏览器 profile 都不得提交 Git**，即使认为已脱敏也不例外。公开分享只含代码、模板与合成样例，不含实际业务数值、地区样本、个人账号或私有本机路径。
 - 未知接口、批量能力或其他平台需要独立方案与授权扩展，禁止任意 `fetch`、CDP 求值或其他浏览器工具绕过白名单。已加载前端 JS 可在授权范围内只读核验字段映射；真实 IMPTC 授权不扩展到其他平台，不主动探测或下载未加载源码。
+
+## 8. 故障排查速查（2026-12-06 首次真实使用沉淀）
+
+- **页面空白/很慢**：先 curl 基线，再 `node scripts/cdp-load-timing.mjs <cdp-port> [url]` 测文档层 load 事件（原生 CDP、只新开并关闭自己的标签）。文档层快而内容空白＝SPA bootstrap 层或平台临时拥堵；看记录器 pending/失败请求定位，不要搬 profile、换浏览器或改走服务端凭据直调。
+- **playwright connectOverCDP 被拒**（`Browser context management is not supported`）：改原生 CDP，上述脚本不受影响。
+- **同 profile 第二实例起不来**：单实例委托属正常，对照实验需复制/换 profile。
+- **调用端看不到 MCP**：见 §3.1；以握手版本与工具列表齐全为接入判据。
+- **旧标签被用户关闭**：`watch_stop`/`hook_page` 自动释放会话（`target_closed`），无需重启 MCP；缓冲不可达的缺口须披露。
 
 操作细则见 [workflow](skill/imptc-forensics/references/workflow.md)，交付采用 [证据模板](skill/imptc-forensics/references/evidence-template.md)。
