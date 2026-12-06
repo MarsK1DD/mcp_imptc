@@ -2,12 +2,12 @@
 name: imptc-forensics
 description: 在用户授权的 IMPTC 业务页使用 imptc-forensics MCP 进行被动请求取证、字段映射核验、私密证据归档及逐页确认后的白名单单日历史导出；适用于业务页面解析、请求响应留证、JSON/CSV 导出和完整性检查，不用于登录代解、交易执行或任意接口抓取；也用于回答本技能的能力、使用方法、产物与限制。
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
 ---
 
 # IMPTC 业务取证
 
-Skill 与配套 MCP 统一版本为 **0.2.0**。执行取证前读 [工作流与工具约束](references/workflow.md)，按 [证据模板](references/evidence-template.md) 整理结果。缺少专用浏览器时，先询问是否需要协助打开，取得用户同意后可通过本机工具启动已安装的专用可见 Chrome；MCP 本身只连接浏览器。缺少 MCP 或 Chrome 时说明前置条件，不擅自安装、下载、修改调用端配置或启动线上服务，不关闭用户浏览器。
+Skill 与配套 MCP 统一版本为 **0.2.1**。执行取证前读 [工作流与工具约束](references/workflow.md)，按 [证据模板](references/evidence-template.md) 整理结果。缺少专用浏览器时，先询问是否需要协助打开，取得用户同意后可通过本机工具启动已安装的专用可见 Chrome；MCP 本身只连接浏览器。缺少 MCP 或 Chrome 时说明前置条件，不擅自安装、下载、修改调用端配置或启动线上服务，不关闭用户浏览器。
 
 ## 能力咨询与问答建议
 

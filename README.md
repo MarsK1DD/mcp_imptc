@@ -1,6 +1,6 @@
 # IMPTC 只读取证 MCP + Skill
 
-MCP 与 Skill 统一版本：**0.2.0**。MCP 运行版本读取 `package.json`，Skill 在 `metadata.version` 声明配套版本，`npm run check` 校验一致性。
+MCP 与 Skill 统一版本：**0.2.1**。MCP 运行版本读取 `package.json`，Skill 在 `metadata.version` 声明配套版本，`npm run check` 校验一致性。
 
 供获授权的使用者连接专用可见 Chrome，记录 IMPTC 业务页请求、保全本机证据，并按逐页确认的范围导出白名单只读数据。分享仓库：<https://github.com/MarsK1DD/mcp_imptc>。
 
@@ -65,7 +65,7 @@ Start-Process -FilePath 'C:\Program Files\Google\Chrome\Application\chrome.exe' 
 
 ## 3. MCP stdio 配置
 
-在调用端支持的 MCP 配置入口手动添加。`command` 必须是本机 **node 可执行文件的绝对路径**，`args` 必须指向本包 `mcp-server/src/index.js` 的绝对路径；不要依赖 GUI 进程的 PATH 或当前工作目录。
+在调用端支持的 MCP 配置入口手动添加。仓库根目录附 [`.mcp.json.example`](.mcp.json.example) 模板，复制其内容后替换三处占位即可；模板故意不命名为 `.mcp.json`，避免本仓库被当作工作区打开时占位路径被自动加载。`command` 必须是本机 **node 可执行文件的绝对路径**，`args` 必须指向本包 `mcp-server/src/index.js` 的绝对路径；不要依赖 GUI 进程的 PATH 或当前工作目录。
 
 ```json
 {

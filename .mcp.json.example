@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "imptc-forensics": {
+      "command": "/absolute/path/to/node",
+      "args": ["/absolute/path/to/mcp_imptc/mcp-server/src/index.js"],
+      "env": {
+        "CDP_ENDPOINT": "http://127.0.0.1:9222",
+        "EVIDENCE_DIR": "/absolute/path/to/dedicated-imptc-evidence"
+      }
+    }
+  }
+}
