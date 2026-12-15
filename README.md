@@ -1,6 +1,6 @@
 # IMPTC 只读取证 MCP + Skill
 
-MCP 与 Skill 统一版本：**0.2.1**。MCP 运行版本读取 `package.json`，Skill 在 `metadata.version` 声明配套版本，`npm run check` 校验一致性。
+MCP 与 Skill 统一版本：**0.3.0**。MCP 运行版本读取 `package.json`，Skill 在 `metadata.version` 声明配套版本，`npm run check` 校验一致性。
 
 供获授权的使用者连接专用可见 Chrome，记录 IMPTC 业务页请求、保全本机证据，并按逐页确认的范围导出白名单只读数据。分享仓库：<https://github.com/MarsK1DD/mcp_imptc>。
 
@@ -117,11 +117,11 @@ POSIX 目录须为 `0700`，证据文件以 `0600` 创建；已有目录权限�
 | `clear` | `pageId`、必填 `confirmClear`；用户确认后备份，只有无在途请求且 revision 未变才清桶，不清登录态。 |
 | `watch_start` | `pageId`，`durationSeconds=1800`（整数 10–3600）；先 hook，每 5 秒检查缓冲变化后落盘，无主动业务查询。 |
 | `watch_stop` | `pageId`；停止 watch 并保存最终缓冲，不关闭浏览器、不清桶；标签已关闭时返回 `final:null` 并释放会话，此前归档保留。 |
-| `query_history` | `pageId`、必填 `confirmReadOnlyExport`、`dataset`、`date`；可选 `energyType="1"`、`area="全网"`、`unitId`、`format="json"`；仅已观察接口、单次单日只读查询。 |
+| `query_history` | `pageId`、必填 `confirmReadOnlyExport`、`dataset`；披露类必填 `date`；可选 `energyType="1"`、`area="全网"`、`unitId`、`format="json"`、`reqType="1"`、`currentPage=1`、`pageSize=1000`；仅已观察接口、单次单日（挂牌为单页）只读查询。 |
 
 `fullPaths` 最多 20 个精确 `/out/…` 路径，每项最多 300 字符，匹配时正文上限由 256 Ki 字符提高至 1 Mi 字符，**不是**关闭截断或放开主动查询白名单。缓冲最多 600 条，必须检查掉数。被动文本先完整读取再脱敏、截断，字符限制是落盘正文上限，不是读取过程的内存上限；二进制与无法安全观察的自定义输入可能跳过，不能据此承诺全量捕获。一个 MCP 会话只挂一个标签，配置不能中途变更；**旧标签仍存活**时换页签须先归档、停止 watch、重启 MCP 并重新确认目标；**旧标签已关闭**时 `watch_stop` 返回 `final:null` 并释放会话、`hook_page` 新标签自动释放已关闭旧标签（`releasedClosedTabs`、`stopReason=target_closed`），无需重启 MCP；采集配置变更仍须重启。
 
-`query_history.dataset` 支持 `load`、`east_export`、`non_market`、`hydro`、`reserve`、`storage`、`renewable`、`clearing_price`、`daily_settlement`。日期为真实 `YYYY-MM-DD`。新能源 `energyType` 为字符串 `0/1/2`，`area` 仅接受实现的固定枚举；类型 `0` 仅全网。日清算必须提供已授权 `unitId`（1–100 位字母/数字/下划线/连字符）。格式只支持 `json` 或 `json_csv`，无任意 URL、任意请求体或批量日期参数。
+`query_history.dataset` 支持 `load`、`east_export`、`non_market`、`hydro`、`reserve`、`storage`、`renewable`、`clearing_price`、`daily_settlement`、`listing_all`。披露类日期为真实 `YYYY-MM-DD`；`listing_all` 不需要日期，复用本标签已记录的挂牌请求体，只覆盖 `reqType`（1=火电、2=绿电，共享同一接口 31 秒冷却）与分页（`pageSize` 上限 1000），总数超单页时返回 `incomplete` 并停止，不自动翻页。新能源 `energyType` 为字符串 `0/1/2`，`area` 仅接受实现的固定枚举；类型 `0` 仅全网。日清算必须提供已授权 `unitId`（1–100 位字母/数字/下划线/连字符）。格式只支持 `json` 或 `json_csv`，无任意 URL、任意请求体或批量日期参数。
 
 需单次手动重载时，可在确认后运行 `node scripts/imptc-reload-with-hook.mjs <CDP-target-ID> --confirm-reload`，同样读取上述两个环境变量。它先归档再重载，结束只断开自己的 CDP 连接，不关闭浏览器；脚本退出后不维持 document-start 注册或自动归档，连续取证应使用 MCP。
 

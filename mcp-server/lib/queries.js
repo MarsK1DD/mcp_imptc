@@ -8,9 +8,17 @@ export const AREAS = {
   '鄂尔多斯+薛家湾': "'鄂尔多斯','薛家湾'", '呼和浩特': "'呼和浩特'", '乌海': "'乌海'",
   '乌兰察布': "'乌兰察布'", '锡林郭勒': "'锡林郭勒'",
 };
-export const DATASETS = [...Object.keys(daily), 'renewable', 'clearing_price', 'daily_settlement'];
+export const LISTING_FAMILY = '/out/qctc-pm-zcq-out-scgp/tradeScgp/findAllData';
+export const LISTING_MAX_PAGE_SIZE = 1000;
+export const DATASETS = [...Object.keys(daily), 'renewable', 'clearing_price', 'daily_settlement', 'listing_all'];
 
-export function buildQuery({ dataset, date, energyType = '1', area = '全网', unitId }) {
+export function buildQuery({ dataset, date, energyType = '1', area = '全网', unitId, reqType = '1', currentPage = 1, pageSize = LISTING_MAX_PAGE_SIZE }) {
+  if (dataset === 'listing_all') {
+    if (!['1', '2'].includes(reqType)) throw new Error('挂牌品种无效；1=火电、2=绿电');
+    if (!Number.isInteger(currentPage) || currentPage < 1) throw new Error('页码必须是正整数');
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > LISTING_MAX_PAGE_SIZE) throw new Error(`每页条数须在 1..${LISTING_MAX_PAGE_SIZE}`);
+    return { dataset, family: LISTING_FAMILY, url: LISTING_FAMILY, method: 'POST', templateFromRecord: true, reqType, page: { currentPage, pageSize } };
+  }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10) !== date) {
     throw new Error('日期必须是真实 YYYY-MM-DD 日期');
   }
@@ -58,6 +66,14 @@ export function queryExpression(job) {
       const latest = Math.max(Number(state[job.family]) || 0, ...matches.map(r => Number(r.t1 || r.t0) || 0));
       const retryAfterMs = Math.max(0, 31000 - (Date.now() - latest));
       if (retryAfterMs) return { error: 'cooldown', retryAfterMs };
+      let body = job.body;
+      if (job.templateFromRecord) {
+        const donor = [...matches].reverse().find(record => {
+          try { const parsed = JSON.parse(record.reqBody); return parsed && typeof parsed === 'object' && !Array.isArray(parsed); } catch { return false; }
+        });
+        if (!donor) return { error: 'template_not_observed', guidance: '先由用户在本标签打开挂牌列表并查询一次，取得真实请求体模板；不接受手工拼 seqId 或交易单元' };
+        body = { ...JSON.parse(donor.reqBody), reqType: job.reqType, page: { currentPage: job.page.currentPage, pageSize: job.page.pageSize } };
+      }
       let token = localStorage.getItem('token');
       try { token = JSON.parse(token); } catch {}
       if (typeof token !== 'string' || !token) return { error: 'missing_session' };
@@ -68,7 +84,7 @@ export function queryExpression(job) {
         const response = await fetch(job.url, {
           method: job.method, redirect: 'error', signal: AbortSignal.timeout(20000),
           headers: { Authorization: 'Bearer ' + token, 'TENANT-ID': '1', Accept: 'application/json, text/plain, */*', 'Content-Type': 'application/json;charset=UTF-8' },
-          ...(job.body ? { body: JSON.stringify(job.body) } : {}),
+          ...(body ? { body: JSON.stringify(body) } : {}),
         });
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
@@ -81,7 +97,7 @@ export function queryExpression(job) {
           respBody += decoder.decode(chunk.value, { stream: true });
         }
         respBody += decoder.decode();
-        return { request: job, startedAt, finishedAt: new Date().toISOString(), http: response.status, respBody, truncated };
+        return { request: job, requestBody: body ?? null, startedAt, finishedAt: new Date().toISOString(), http: response.status, respBody, truncated };
       } catch { return { error: 'network_or_timeout', startedAt, guidance: '不重试；先确认页面与登录状态' }; }
     });
   }.toString()})(${JSON.stringify(job)})`;
@@ -94,7 +110,21 @@ export function queryRows(result, dataset) {
   try { body = JSON.parse(result.respBody); } catch { throw new Error('响应不是完整 JSON'); }
   const success = dataset === 'daily_settlement' ? Number(body.status) === 1 : body.code === 0 && body.ok !== false && body.error !== true;
   if (!success) throw new Error('业务或认证失败；停止批量查询');
-  const rows = dataset === 'daily_settlement' ? body.data?.table : body.data;
+  const rows = dataset === 'daily_settlement' ? body.data?.table : dataset === 'listing_all' ? body.data?.datalist : body.data;
   if (!Array.isArray(rows)) throw new Error('响应数据结构与已知契约不同；停止并重新取证');
   return rows;
+}
+
+export function listingSnapshot(result) {
+  const page = JSON.parse(result.respBody).data?.page;
+  if (!page || typeof page !== 'object') throw new Error('挂牌响应缺少分页元数据');
+  const rows = queryRows(result, 'listing_all');
+  return {
+    reqType: result.requestBody?.reqType ?? result.request?.reqType,
+    seqId: result.requestBody?.seqId,
+    currentPage: page.currentPage, pageSize: page.pageSize,
+    totalSize: page.totalSize, totalPage: page.totalPage,
+    rows: rows.length,
+    incomplete: Number(page.totalPage) > 1 || rows.length < Number(page.totalSize),
+  };
 }

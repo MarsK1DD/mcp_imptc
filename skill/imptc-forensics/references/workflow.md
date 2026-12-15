@@ -57,7 +57,7 @@ sessionStorage 只保存当前标签快照，受配额、标签关闭、崩溃�
 
 ### 支持的模板与参数
 
-`query_history` 必填 `pageId`、`confirmReadOnlyExport:true`、`dataset`、`date`（有效 `YYYY-MM-DD`）。可选 `energyType="1"`、`area="全网"`、`unitId`、`format="json"`。格式只允许 `json`、`json_csv`。
+`query_history` 必填 `pageId`、`confirmReadOnlyExport:true`、`dataset`。披露类数据集必填 `date`（有效 `YYYY-MM-DD`）；`listing_all` 不需要日期。可选 `energyType="1"`、`area="全网"`、`unitId`、`format="json"`，以及挂牌专用 `reqType="1"`、`currentPage=1`、`pageSize=1000`。格式只允许 `json`、`json_csv`。
 
 | dataset | 实际请求模板 | 特有参数 |
 | --- | --- | --- |
@@ -70,13 +70,25 @@ sessionStorage 只保存当前标签快照，受配额、标签关闭、崩溃�
 | `renewable` | `getXnyfdnlycData`，POST `{time:date,name:energyType,area:映射值}` | `energyType` 字符串 0/1/2，area 固定枚举；0 仅全网 |
 | `clearing_price` | `/out/qctc-pm-xh-out-api-report/cockpit/clearingPrice?queryDate={date}`，GET | 单日 |
 | `daily_settlement` | `/out/qctc-js-fwzx-server/xhjyjs/rqsjs/search/queryTable`，POST `{ksdate:date,jsdate:date,jydyid:unitId}` | 已授权 unitId，1–100 位字母/数字/下划线/连字符 |
+| `listing_all` | `/out/qctc-pm-zcq-out-scgp/tradeScgp/findAllData`，POST 复用本标签已记录的挂牌请求体 | `reqType` 1=火电、2=绿电；`currentPage` 正整数；`pageSize` 1–1000 |
 
 前七项路径前缀为 `/out/qctc-pm-xh-out-api-declare//out/sctjfxyyc/crqwxxfb/`，保留实现中的双斜杠。地区只选 MCP schema 中的固定枚举，不凭空构造名字或原始编码。没有任意 URL、请求体、多日期参数；未知接口或批量能力先独立方案扩展，禁止用任意 fetch 绕过限制。
+
+### 挂牌列表：模板复用与分页
+
+`listing_all` 走页内 fetch 通道，与披露类共用同一套锁、冷却、上限与失败即停纪律，差别只在请求体来源：
+
+- **请求体必须来自本标签已记录的真实挂牌请求**。工具取最近一条可解析的同接口 `reqBody` 作模板，保留其中的场次、交易单元、起止日期、排序与筛选字段，只覆盖 `reqType` 与 `page`。不接受手工拼场次 ID 或交易单元，也不接受任意请求体。
+- 缺少可解析模板时返回 `template_not_observed`：先由用户在已挂钩标签打开挂牌列表并查询一次，再重新调用；不要自行探测补齐。
+- `reqType=1`（火电）与 `2`（绿电）是同一接口的品种参数，**共享同一条 31 秒冷却**，切换品种也要等满间隔。
+- 单页上限 1000。返回摘要含 `reqType`、`seqId`、`currentPage`、`pageSize`、`totalSize`、`totalPage`、`rows`、`incomplete`。`totalPage>1` 或本页行数少于总数即 `incomplete:true`，工具就此停止，**不自动翻页**；须用户确认后按 `currentPage` 逐页再查，仍守同接口 31 秒间隔。
+- 挂牌列表虽是 POST，但属只读查询；申报、撤销、摘牌等写接口一律不入白名单、不直调、不重放。
+- 响应被防护节点拦截时返回 `waf_or_gateway_blocked`（HTTP 403），原始响应仍留证；不重试，先核对页面与登录状态，或改由用户在页面操作后被动取证。
 
 ### 观察、节流与停止
 
 1. 用户先在当前已挂钩标签正常查询该页面，使匹配接口进入记录器。`endpoint_not_observed` 表示缺少证据，不能自行探测接口补齐。
-2. 每次只请求一个已确认日期，串行执行，不跨标签/进程并发规避。实现以浏览器锁和同接口时间状态约束至少 31 秒间隔，刚观察到的页面请求也计入。
+2. 每次只请求一个已确认日期（`listing_all` 为一次一个已确认页），串行执行，不跨标签/进程并发规避。实现以浏览器锁和同接口时间状态约束至少 31 秒间隔，刚观察到的页面请求也计入。
 3. `cooldown` 返回 `retryAfterMs`：等满后再调用一次，不忙轮询；`another_query_running` 先等当前查询结束，不起并行副本。
 4. 缺会话、网络/超时、认证/业务失败、截断、结构变化或未知结果时停止，不自动重试。用户亲自恢复登录/业务状态后才 `connect({confirmSessionRecovered:true})` 解除本 MCP 的暂停，再核对页面、hook 和授权范围。不要通过重启 MCP 绕过暂停。
 
@@ -85,7 +97,8 @@ sessionStorage 只保存当前标签快照，受配额、标签关闭、崩溃�
 绝不因 HTTP 恒为 200 就判定成功。当前 `query_history` 要求完整 JSON、HTTP 200、未截断，并按数据集验证：
 
 - `daily_settlement`：`Number(body.status) === 1` 且 `body.data.table` 是数组。
-- 其他数据集：`body.code === 0`、`body.ok !== false`、`body.error !== true` 且 `body.data` 是数组。
+- `listing_all`：`body.code === 0`、`body.ok !== false`、`body.error !== true`，`body.data.datalist` 是数组，且 `body.data.page` 是分页对象；缺分页元数据按结构变化处理。
+- 其他披露类数据集：`body.code === 0`、`body.ok !== false`、`body.error !== true` 且 `body.data` 是数组。
 
 成功但空数组是“本次返回空”，不是自动证明无历史、未披露或永远无数据。其他被动接口须分别核验自己的业务成功判据，不把上述规则套到所有接口。
 

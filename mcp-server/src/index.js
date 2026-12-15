@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { Forensics } from '../lib/forensics.js';
-import { AREAS, DATASETS } from '../lib/queries.js';
+import { AREAS, DATASETS, LISTING_MAX_PAGE_SIZE } from '../lib/queries.js';
 
 const service = new Forensics({
   endpoint: process.env.CDP_ENDPOINT || 'http://127.0.0.1:9222',
@@ -30,12 +30,15 @@ const tools = [
   ['clear', '用户确认后先保存备份；无在途请求且记录未变化才清桶，不清登录态', { ...page, confirmClear: z.boolean() }],
   ['watch_start', '每5秒检查本地缓冲变化并自动落盘，无主动平台查询；MCP需持续运行', { ...page, durationSeconds: z.number().int().min(10).max(3600).default(1800) }],
   ['watch_stop', '停止自动归档并保存最终缓冲，不关闭浏览器，不清桶', page],
-  ['query_history', '用户确认导出范围后调用已观察到的只读模板：每次单日，串行，至少31秒间隔；无任意URL或交易写入能力', {
+  ['query_history', '用户确认导出范围后调用已观察到的只读模板：每次单日，串行，至少31秒间隔；无任意URL或交易写入能力。listing_all 复用本标签已记录的挂牌请求体，只改品种与分页', {
     ...page,
     confirmReadOnlyExport: z.boolean(),
-    dataset: z.enum(DATASETS), date: z.string(),
+    dataset: z.enum(DATASETS), date: z.string().optional().describe('披露类数据集必填；listing_all 不需要'),
     energyType: z.enum(['0', '1', '2']).default('1'), area: z.enum(Object.keys(AREAS)).default('全网'),
     unitId: z.string().optional(), format: z.enum(['json', 'json_csv']).default('json'),
+    reqType: z.enum(['1', '2']).default('1').describe('listing_all 品种：1=火电、2=绿电；两者共享同一接口31秒冷却'),
+    currentPage: z.number().int().min(1).default(1).describe('listing_all 页码；总数超单页上限时须用户逐页确认'),
+    pageSize: z.number().int().min(1).max(LISTING_MAX_PAGE_SIZE).default(LISTING_MAX_PAGE_SIZE).describe('listing_all 每页条数，上限1000'),
   }],
 ];
 for (const [name, description, inputSchema] of tools) {

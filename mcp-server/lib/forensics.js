@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { Cdp, isImptcUrl, listTargets, validateEndpoint } from './cdp.js';
 import { EvidenceStore, digest, snapshotSummary, toCsv } from './evidence.js';
-import { buildQuery, queryExpression, queryRows } from './queries.js';
+import { buildQuery, listingSnapshot, queryExpression, queryRows } from './queries.js';
 
 const sourceUrl = new URL('../../scripts/imptc-recorder-inject-fn.js', import.meta.url);
 const originGuard = `location.protocol === 'https:' && (!location.port || location.port === '443') && ['www.imptc.com','imptc.com'].includes(location.hostname)`;
@@ -216,21 +216,30 @@ export class Forensics {
         const cdp = await this.cdp(pageId);
         const result = await cdp.evaluate(queryExpression(job), 30000);
         if (!result || result.error) {
-          if (result && ['cooldown', 'another_query_running', 'endpoint_not_observed'].includes(result.error)) this.blocked.delete(pageId);
+          if (result && ['cooldown', 'another_query_running', 'endpoint_not_observed', 'template_not_observed'].includes(result.error)) this.blocked.delete(pageId);
           return result || { error: 'query_result_unknown' };
         }
         const evidence = await this.store.write('query', result);
-        let rows;
-        try { rows = queryRows(result, job.dataset); }
+        if (result.http === 403) {
+          return { error: 'waf_or_gateway_blocked', http: result.http, evidence, guidance: '请求被防护节点拦截，未到业务层；原始响应已留存。不重试，先核对页面与登录状态，或改由用户在页面操作后被动取证' };
+        }
+        let rows, snapshot;
+        try {
+          rows = queryRows(result, job.dataset);
+          if (job.dataset === 'listing_all') snapshot = listingSnapshot(result);
+        }
         catch {
           this.blocked.add(pageId);
           return { error: 'query_validation_failed', evidence, guidance: '原始响应已留存；停止后续导出，检查登录或契约，不自动重试' };
         }
         let csv;
         if (args.format === 'json_csv' && rows.every(row => row && typeof row === 'object' && !Array.isArray(row))) csv = await this.store.write('query-data', toCsv(rows), 'csv');
-        const summary = { dataset: job.dataset, date: job.date, rows: rows.length, evidence, csv, empty: rows.length === 0, csvSkipped: args.format === 'json_csv' && !csv };
+        const summary = { dataset: job.dataset, ...(snapshot || { date: job.date, rows: rows.length }), evidence, csv, empty: rows.length === 0, csvSkipped: args.format === 'json_csv' && !csv };
         const manifest = await this.store.write('query-manifest', summary);
         this.blocked.delete(pageId);
+        if (summary.incomplete) {
+          return { ...summary, manifest, note: '快照不完整：总数超过本次单页上限。不自动翻页；须由用户确认后按 currentPage 逐页再查，同接口至少31秒间隔' };
+        }
         return { ...summary, manifest, note: 'JSON 为原值依据；CSV 空单元格不区分 null 与空字符串。单日一次请求，继续导出须保持同接口至少31秒间隔' };
       }
       default: throw new Error('未知工具');

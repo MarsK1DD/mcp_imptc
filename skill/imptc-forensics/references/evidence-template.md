@@ -40,7 +40,7 @@
 | 认证/错误判断 | `<错误对象、是否停止、恢复由谁确认；不贴凭据>` |
 | 完整性 | `<截断、pending、interrupted、掉数、持久化错误与缺口>` |
 
-**禁止以 HTTP 200 恒成功为结论。** `query_history` 当前规则：日清算 `Number(status)===1` 且 `data.table` 为数组；其他白名单数据集 `code===0 && ok!==false && error!==true` 且 `data` 为数组。均还须 HTTP 200、完整 JSON、未截断；其他接口独立核验。
+**禁止以 HTTP 200 恒成功为结论。** `query_history` 当前规则：日清算 `Number(status)===1` 且 `data.table` 为数组；挂牌列表 `listing_all` 同判据但取 `data.datalist` 且须有 `data.page` 分页对象；其他白名单数据集 `code===0 && ok!==false && error!==true` 且 `data` 为数组。均还须 HTTP 200、完整 JSON、未截断；其他接口独立核验。
 
 ## 4. 字段映射证据
 

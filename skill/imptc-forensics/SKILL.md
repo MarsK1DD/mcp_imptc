@@ -2,12 +2,12 @@
 name: imptc-forensics
 description: 在用户授权的 IMPTC 业务页使用 imptc-forensics MCP 进行被动请求取证、字段映射核验、私密证据归档及逐页确认后的白名单单日历史导出；适用于业务页面解析、请求响应留证、JSON/CSV 导出和完整性检查，不用于登录代解、交易执行或任意接口抓取；也用于回答本技能的能力、使用方法、产物与限制。
 metadata:
-  version: "0.2.1"
+  version: "0.3.0"
 ---
 
 # IMPTC 业务取证
 
-Skill 与配套 MCP 统一版本为 **0.2.1**。执行取证前读 [工作流与工具约束](references/workflow.md)，按 [证据模板](references/evidence-template.md) 整理结果。缺少专用浏览器时，先询问是否需要协助打开，取得用户同意后可通过本机工具启动已安装的专用可见 Chrome；MCP 本身只连接浏览器。缺少 MCP 或 Chrome 时说明前置条件，不擅自安装、下载、修改调用端配置或启动线上服务，不关闭用户浏览器。
+Skill 与配套 MCP 统一版本为 **0.3.0**。执行取证前读 [工作流与工具约束](references/workflow.md)，按 [证据模板](references/evidence-template.md) 整理结果。缺少专用浏览器时，先询问是否需要协助打开，取得用户同意后可通过本机工具启动已安装的专用可见 Chrome；MCP 本身只连接浏览器。缺少 MCP 或 Chrome 时说明前置条件，不擅自安装、下载、修改调用端配置或启动线上服务，不关闭用户浏览器。
 
 ## 能力咨询与问答建议
 
@@ -36,7 +36,7 @@ Skill 与配套 MCP 统一版本为 **0.2.1**。执行取证前读 [工作流与
 3. 调用 `hook_page`（默认参数），再 `stats`。补挂只记录之后的请求，document-start 仅当前标签；一个 MCP 会话只挂一个标签，切换新标签须先结束旧会话并重新确认。
 4. 记录 `dropped`、`writesDropped`、`truncatedCount`、`pending`、`revision`、持久化错误等基线，再 `watch_start`。默认 1800 秒、最多 3600 秒，每 5 秒检查变化，无业务轮询。不要在登录/扫码过程中 reload。
 5. 让用户操作已确认页面，核对请求、响应、页面和已加载 JS 的字段映射。不要以 HTTP 200 代替业务成功；不要按字段名猜业务日期、单位或时间含义。
-6. 经独立导出确认后，才按白名单执行 `query_history`。每次单日、串行、同接口至少 31 秒；`cooldown` 按 `retryAfterMs` 等够再调用，不忙轮询。遇认证/业务/网络失败或结构变化立即停止，不自动重试；用户恢复后才 `connect(confirmSessionRecovered=true)`。
+6. 经独立导出确认后，才按白名单执行 `query_history`。每次单日（`listing_all` 为单页）、串行、同接口至少 31 秒；挂牌列表复用本标签已记录的请求体，只改品种与分页，总数超单页上限时返回 `incomplete` 并停止，不自动翻页；`cooldown` 按 `retryAfterMs` 等够再调用，不忙轮询。遇认证/业务/网络失败或结构变化立即停止，不自动重试；用户恢复后才 `connect(confirmSessionRecovered=true)`。
 7. 检查 body 补全与 `revision`、掉数、截断和 watch 状态；`dump`/`archive` 不清桶。JSON 为依据、CSV 为派生，核对 manifest 的 SHA-256 和导出缺项。结束用 `watch_stop` 保存最终缓冲，报告未核边界。
 
 ## 中断与完整性

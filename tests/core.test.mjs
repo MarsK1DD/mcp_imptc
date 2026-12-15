@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateEndpoint, isImptcUrl } from '../mcp-server/lib/cdp.js';
 import { EvidenceStore, digest, toCsv } from '../mcp-server/lib/evidence.js';
-import { buildQuery, queryExpression, queryRows } from '../mcp-server/lib/queries.js';
+import { buildQuery, listingSnapshot, queryExpression, queryRows } from '../mcp-server/lib/queries.js';
 
 const output = fileURLToPath(new URL('../output/', import.meta.url));
 await mkdir(output, { recursive: true, mode: 0o700 });
@@ -68,9 +68,10 @@ test('business success, null, empty data and truncated bodies are distinct', () 
   ]) assert.throws(() => queryRows(response, 'load'));
 });
 
-function queryContext(records) {
+function queryContext(records, respBody = '{"code":0,"data":[{"v":0}]}') {
   const storage = new Map([['token', JSON.stringify('synthetic-test-session')]]);
   let calls = 0;
+  let sent = null;
   const ctx = vm.createContext({
     URL, Date, JSON, Math, Number, AbortSignal, TextDecoder,
     location: { protocol: 'https:', hostname: 'www.imptc.com', href: 'https://www.imptc.com/xh/stc/home' },
@@ -79,12 +80,13 @@ function queryContext(records) {
     navigator: { locks: { request: async (_name, _options, callback) => callback({}) } },
     fetch: async (_url, options) => {
       calls++;
+      sent = options.body ? JSON.parse(options.body) : null;
       assert.equal(options.redirect, 'error');
       assert.equal(options.headers.Authorization, 'Bearer synthetic-test-session');
-      return new Response('{"code":0,"data":[{"v":0}]}', { status: 200 });
+      return new Response(respBody, { status: 200 });
     },
   });
-  return { ctx, storage, calls: () => calls };
+  return { ctx, storage, calls: () => calls, sent: () => sent };
 }
 
 test('historical query requires observed endpoint and enforces persisted cooldown', async () => {
@@ -117,4 +119,41 @@ test('observed recent user query also prevents immediate proactive request', asy
   const result = await vm.runInContext(queryExpression(job), live.ctx);
   assert.equal(result.error, 'cooldown');
   assert.equal(live.calls(), 0);
+});
+
+test('listing snapshot query reuses observed request body and only overrides variety and paging', async () => {
+  const job = buildQuery({ dataset: 'listing_all', reqType: '2', currentPage: 1, pageSize: 1000 });
+  assert.equal(job.method, 'POST');
+  assert.equal(job.date, undefined);
+  for (const options of [
+    { dataset: 'listing_all', reqType: '3' }, { dataset: 'listing_all', pageSize: 1001 },
+    { dataset: 'listing_all', pageSize: 0 }, { dataset: 'listing_all', currentPage: 0 },
+    { dataset: 'listing_all', currentPage: 1.5 },
+  ]) assert.throws(() => buildQuery(options));
+
+  const template = { seqId: 'SYNTH01', tradeUnitId: 'SYNTHUNIT', startDate: '2030-01-01', endDate: '2030-12-31', sortCode: 1, sortType: 'd', reqType: '1', page: { currentPage: 3, pageSize: 20 } };
+  const record = { url: job.url, t1: 0, reqBody: JSON.stringify(template) };
+  const noTemplate = queryContext([{ url: job.url, t1: 0, reqBody: null }]);
+  assert.equal((await vm.runInContext(queryExpression(job), noTemplate.ctx)).error, 'template_not_observed');
+  assert.equal(noTemplate.calls(), 0);
+
+  const live = queryContext([record], '{"code":0,"data":{"page":{"currentPage":1,"pageSize":1000,"totalSize":2,"totalPage":1},"datalist":[{"code":"SYNTH"}]}}');
+  const result = await vm.runInContext(queryExpression(job), live.ctx);
+  assert.equal(result.http, 200);
+  assert.deepEqual(live.sent(), { ...template, reqType: '2', page: { currentPage: 1, pageSize: 1000 } });
+  assert.equal(JSON.stringify(result).includes('synthetic-test-session'), false);
+  assert.deepEqual(listingSnapshot(result), { reqType: '2', seqId: 'SYNTH01', currentPage: 1, pageSize: 1000, totalSize: 2, totalPage: 1, rows: 1, incomplete: true });
+});
+
+test('listing snapshot rows come from datalist and multi-page totals are flagged incomplete', () => {
+  const ok = { http: 200, respBody: '{"code":0,"data":{"page":{"currentPage":1,"pageSize":1000,"totalSize":1,"totalPage":1},"datalist":[{"code":"SYNTH"}]}}', request: { reqType: '1' } };
+  assert.deepEqual(queryRows(ok, 'listing_all'), [{ code: 'SYNTH' }]);
+  assert.equal(listingSnapshot(ok).incomplete, false);
+  const paged = { http: 200, respBody: '{"code":0,"data":{"page":{"currentPage":1,"pageSize":1000,"totalSize":1200,"totalPage":2},"datalist":[]}}' };
+  assert.equal(listingSnapshot(paged).incomplete, true);
+  for (const response of [
+    { http: 200, respBody: '{"code":0,"data":[{"code":"SYNTH"}]}' },
+    { http: 200, respBody: '{"code":0,"data":{"datalist":[]}}' },
+    { http: 200, respBody: '{"code":1,"data":{"page":{},"datalist":[]}}' },
+  ]) assert.throws(() => listingSnapshot(response));
 });
