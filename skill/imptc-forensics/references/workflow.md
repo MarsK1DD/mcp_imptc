@@ -72,7 +72,7 @@ sessionStorage 只保存当前标签快照，受配额、标签关闭、崩溃�
 | `daily_settlement` | `/out/qctc-js-fwzx-server/xhjyjs/rqsjs/search/queryTable`，POST `{ksdate:date,jsdate:date,jydyid:unitId}` | 已授权 unitId，1–100 位字母/数字/下划线/连字符 |
 | `listing_all` | `/out/qctc-pm-zcq-out-scgp/tradeScgp/findAllData`，POST 复用本标签已记录的挂牌请求体 | `reqType` 1=火电、2=绿电；`currentPage` 正整数；`pageSize` 1–1000 |
 
-前七项路径前缀为 `/out/qctc-pm-xh-out-api-declare//out/sctjfxyyc/crqwxxfb/`，保留实现中的双斜杠。地区只选 MCP schema 中的固定枚举，不凭空构造名字或原始编码。没有任意 URL、请求体、多日期参数；未知接口或批量能力先独立方案扩展，禁止用任意 fetch 绕过限制。
+前七项路径前缀为 `/out/qctc-pm-xh-out-api-declare//out/sctjfxyyc/crqwxxfb/`，保留实现中的双斜杠。地区只选 MCP schema 中的固定枚举，不凭空构造名字或原始编码。没有任意 URL、请求体、多日期参数；未知接口或批量能力先独立方案扩展，禁止用任意 fetch 绕过限制。白名单之外的只读接口经用户独立授权后走**契约驱动的临时只读脚本**直调（不依赖浏览器、不改 MCP 白名单），方法与边界见分享包根目录 [imptc取证方法与实践记录 §7](../../../imptc取证方法与实践记录.md)；写接口一律不入契约、不直调、不重放。
 
 ### 挂牌列表：模板复用与分页
 
@@ -116,7 +116,7 @@ sessionStorage 只保存当前标签快照，受配额、标签关闭、崩溃�
 
 ## 6. 故障排查速查（2026-12-06 首次真实使用沉淀）
 
-- **页面空白/很慢 ≠ 浏览器坏**：先 `curl -s -o /dev/null -w '%{time_total}' https://www.imptc.com/` 看网络基线，再 `node scripts/cdp-load-timing.mjs <port>` 测文档层 load 事件。文档层快而内容空白＝SPA 业务 bootstrap 层（会话/bootstrap 请求）问题或平台临时拥堵；让用户重触发只读查询并看记录器 pending/失败请求定位，不要搬 profile、换浏览器或改走服务端托管凭据直调接口。
+- **页面空白/很慢 ≠ 浏览器坏**：先 `curl -s -o /dev/null -w '%{time_total}' https://www.imptc.com/` 看网络基线，再 `node scripts/cdp-load-timing.mjs <port>` 测文档层 load 事件。文档层快而内容空白＝SPA 业务 bootstrap 层（会话/bootstrap 请求）问题或平台临时拥堵；让用户重触发只读查询并看记录器 pending/失败请求定位，不要搬 profile、换浏览器或以修浏览器为由改走服务端托管凭据直调接口。经用户独立授权的契约驱动只读直调（§4 指针）是补录/爬取的正当通道，与本条故障处置约束不冲突。
 - **playwright `connectOverCDP` 报 `Browser context management is not supported`**：某些 Chrome 实例拒绝 `Browser.setDownloadBehavior`；计时/观察改原生 CDP（上述脚本），不要纠缠 playwright。
 - **同 profile 对照实例起不来**：同一 `--user-data-dir` 单实例，新进程委托既有实例后退出、新调试端口不监听；扩展对照需复制 profile 或换 profile，不是端口故障。
 - **iCloud/同步竞争假设先证伪**：检查 ~/Desktop 是否真实目录、profile 内有无 `.icloud` 占位文件，再下结论。
