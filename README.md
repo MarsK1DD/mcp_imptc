@@ -1,6 +1,8 @@
 # IMPTC 只读取证 MCP + Skill
 
-MCP 与 Skill 统一版本：**0.4.0**。MCP 运行版本读取 `package.json`，Skill 在 `metadata.version` 声明配套版本，`npm run check` 校验一致性。
+MCP 与 Skill 统一版本：**0.4.1**。MCP 运行版本读取 `package.json`，Skill 在 `metadata.version` 声明配套版本，`npm run check` 校验一致性。
+
+本仓库是一个**集合套件**：一套本地 stdio MCP（§3）＋一套 Agent Skill（§4），**两者都要安装且版本配套**才构成完整能力。Skill 必须使用仓库内最新版（当前 **0.4.1**）：自该版起 Skill 内含**无浏览器市场供需取数方法**（`skill/imptc-forensics/references/browserless-market-data.md`，契约驱动脚本直调九接口，免浏览器/CDP 连接）；旧版 Skill 没有该分流，供需取数任务会误卡在浏览器连接上。只装 MCP 不装 Skill、或 Skill 版本滞后，都会丢失取数路径与确认纪律。
 
 供获授权的使用者连接专用可见 Chrome，记录 IMPTC 业务页请求、保全本机证据，并按逐页确认的范围导出白名单只读数据。分享仓库：<https://github.com/MarsK1DD/mcp_imptc>。
 
@@ -101,6 +103,8 @@ POSIX 目录须为 `0700`，证据文件以 `0600` 创建；已有目录权限�
 
 保留 `SKILL.md` 与 `references/` 的相对结构，安装后使用调用端支持的重载方式或重启会话，确认 Skill 可发现。复制 Skill 不会安装 MCP、启动 Chrome 或自动修改调用端配置；本包不自动安装。独立复制后，Skill 内引用只依赖自身 references。
 
+安装后核对 `SKILL.md` 的 `metadata.version` 与 `package.json` 版本一致（当前 0.4.1）；市场供需历史/每日取数走 Skill 的「取数路径分流」免浏览器分支（`references/browserless-market-data.md`），不需要 MCP/CDP 连接，但仍须用户独立授权。
+
 ## 5. 实际工具（共 11 个）
 
 工具参数以 [`mcp-server/src/index.js`](mcp-server/src/index.js) 为准，流程实现见 [`forensics.js`](mcp-server/lib/forensics.js)，查询白名单见 [`queries.js`](mcp-server/lib/queries.js)。所有带 `pageId` 的工具都使用 `list_pages` 返回值。
@@ -127,6 +131,7 @@ POSIX 目录须为 `0700`，证据文件以 `0600` 创建；已有目录权限�
 
 ## 6. 默认流程与导出边界
 
+0. 市场供需批量历史/每日取数走 Skill 免浏览器分支（独立授权、只读、失败即停），**不走**下列 connect 流程；下列流程适用于页面被动取证与白名单单日导出。
 1. 用户确认页面与被动取证范围 → `connect` → `list_pages` → 按 URL 选 target → `hook_page` → `stats` → `watch_start`。
 2. 用户正常操作业务页面。一次性交易写操作只能用户自行决定和执行；之前保存 `stats` 的 `dropped`、`writesDropped`、`truncatedCount`、`pending` 等基线，并确认 watch 正在运行。MCP 不点击写按钮，也不为取证重放交易。
 3. 操作后检查 `stats`、归档；在途 body 补全会改变 `revision` 并触发下一轮 watch 归档，不能仅凭记录条数不变判定无变化。
@@ -152,6 +157,7 @@ hook 前已经完成的请求不会补录；已打开页面挂钩后须用户再
 - **playwright connectOverCDP 被拒**（`Browser context management is not supported`）：改原生 CDP，上述脚本不受影响。
 - **同 profile 第二实例起不来**：单实例委托属正常，对照实验需复制/换 profile。
 - **调用端看不到 MCP**：见 §3.1；以握手版本与工具列表齐全为接入判据。
+- **CDP 连接被拒但任务是市场供需取数**：走 Skill 免浏览器分支（`references/browserless-market-data.md`），不要据此判断账号失效，也不要卡在修浏览器上；该分支须用户独立授权。
 - **旧标签被用户关闭**：`watch_stop`/`hook_page` 自动释放会话（`target_closed`），无需重启 MCP；缓冲不可达的缺口须披露。
 
 操作细则见 [workflow](skill/imptc-forensics/references/workflow.md)，交付采用 [证据模板](skill/imptc-forensics/references/evidence-template.md)。
