@@ -1,6 +1,6 @@
 # IMPTC 只读取证 MCP + Skill
 
-MCP 与 Skill 统一版本：**0.3.0**。MCP 运行版本读取 `package.json`，Skill 在 `metadata.version` 声明配套版本，`npm run check` 校验一致性。
+MCP 与 Skill 统一版本：**0.4.0**。MCP 运行版本读取 `package.json`，Skill 在 `metadata.version` 声明配套版本，`npm run check` 校验一致性。
 
 供获授权的使用者连接专用可见 Chrome，记录 IMPTC 业务页请求、保全本机证据，并按逐页确认的范围导出白名单只读数据。分享仓库：<https://github.com/MarsK1DD/mcp_imptc>。
 
